@@ -521,3 +521,238 @@ export function equalsEgyptianMobile(a: unknown, b: unknown): boolean {
   const right = normalizeEgyptianMobile(b);
   return left !== null && left === right;
 }
+
+// ---------------------------------------------------------------------------
+// Egyptian landline API (kept strictly separate from the mobile API)
+// Sources:
+// - Wikipedia: "Telephone numbers in Egypt"
+//   https://en.wikipedia.org/wiki/Telephone_numbers_in_Egypt
+// - ITU-T E.164 National Numbering Plan for Egypt
+// ---------------------------------------------------------------------------
+
+/** Metadata for an Egyptian geographic landline area code. */
+export interface EgyptianLandlineAreaInfo {
+  /** Domestic area code including trunk `0`, e.g. `'02'`, `'03'`, `'088'`. */
+  readonly areaCode: string;
+  /** Governorate or primary city served by the area code. */
+  readonly governorate: string;
+  /** Expected length of the local subscriber number after the area code. */
+  readonly subscriberLength: 7 | 8;
+}
+
+/**
+ * Known Egyptian geographic landline area codes mapped by domestic code (with trunk `0`).
+ *
+ * - `'02'` (Cairo, Giza, Qalyubia): 8 subscriber digits (10 national digits total).
+ * - `'03'` (Alexandria): 7 subscriber digits (9 national digits total).
+ * - All other listed governorates: 7 subscriber digits (10 national digits total).
+ */
+export const EGYPTIAN_LANDLINE_AREA_CODES: Readonly<
+  Record<string, EgyptianLandlineAreaInfo>
+> = Object.freeze({
+  '02': Object.freeze({ areaCode: '02', governorate: 'Cairo / Giza / Qalyubia', subscriberLength: 8 }),
+  '03': Object.freeze({ areaCode: '03', governorate: 'Alexandria', subscriberLength: 7 }),
+  '013': Object.freeze({ areaCode: '013', governorate: 'Qalyubia (Benha)', subscriberLength: 7 }),
+  '015': Object.freeze({ areaCode: '015', governorate: '10th of Ramadan City', subscriberLength: 7 }),
+  '040': Object.freeze({ areaCode: '040', governorate: 'Gharbia (Tanta)', subscriberLength: 7 }),
+  '045': Object.freeze({ areaCode: '045', governorate: 'Beheira (Damanhur)', subscriberLength: 7 }),
+  '046': Object.freeze({ areaCode: '046', governorate: 'Matruh (Marsa Matruh)', subscriberLength: 7 }),
+  '047': Object.freeze({ areaCode: '047', governorate: 'Kafr El Sheikh', subscriberLength: 7 }),
+  '048': Object.freeze({ areaCode: '048', governorate: 'Monufia (Shibin El Kom)', subscriberLength: 7 }),
+  '050': Object.freeze({ areaCode: '050', governorate: 'Dakahlia (Mansoura)', subscriberLength: 7 }),
+  '055': Object.freeze({ areaCode: '055', governorate: 'Sharqia (Zagazig)', subscriberLength: 7 }),
+  '057': Object.freeze({ areaCode: '057', governorate: 'Damietta', subscriberLength: 7 }),
+  '062': Object.freeze({ areaCode: '062', governorate: 'Suez', subscriberLength: 7 }),
+  '064': Object.freeze({ areaCode: '064', governorate: 'Ismailia', subscriberLength: 7 }),
+  '065': Object.freeze({ areaCode: '065', governorate: 'Red Sea (Hurghada)', subscriberLength: 7 }),
+  '066': Object.freeze({ areaCode: '066', governorate: 'Port Said', subscriberLength: 7 }),
+  '068': Object.freeze({ areaCode: '068', governorate: 'North Sinai (Arish)', subscriberLength: 7 }),
+  '069': Object.freeze({ areaCode: '069', governorate: 'South Sinai (El Tor / Sharm El Sheikh)', subscriberLength: 7 }),
+  '082': Object.freeze({ areaCode: '082', governorate: 'Beni Suef', subscriberLength: 7 }),
+  '084': Object.freeze({ areaCode: '084', governorate: 'Faiyum', subscriberLength: 7 }),
+  '086': Object.freeze({ areaCode: '086', governorate: 'Minya', subscriberLength: 7 }),
+  '088': Object.freeze({ areaCode: '088', governorate: 'Asyut', subscriberLength: 7 }),
+  '092': Object.freeze({ areaCode: '092', governorate: 'New Valley', subscriberLength: 7 }),
+  '093': Object.freeze({ areaCode: '093', governorate: 'Sohag', subscriberLength: 7 }),
+  '095': Object.freeze({ areaCode: '095', governorate: 'Luxor', subscriberLength: 7 }),
+  '096': Object.freeze({ areaCode: '096', governorate: 'Qena', subscriberLength: 7 }),
+  '097': Object.freeze({ areaCode: '097', governorate: 'Aswan', subscriberLength: 7 }),
+});
+
+/** A successfully parsed Egyptian landline number. */
+export interface ParsedEgyptianLandline {
+  /** Compact national format including trunk `0`: e.g. `'0212345678'`, `'031234567'`. */
+  readonly national: string;
+  /** National format grouped for display: e.g. `'02 1234 5678'`, `'03 123 4567'`, `'088 123 4567'`. */
+  readonly nationalFormatted: string;
+  /** E.164 format: e.g. `'+20212345678'`, `'+2031234567'`, `'+20881234567'`. */
+  readonly e164: string;
+  /** International format grouped for display: e.g. `'+20 2 1234 5678'`. */
+  readonly internationalFormatted: string;
+  /** International direct-dialling format: e.g. `'0020212345678'`. */
+  readonly idd: string;
+  /** Domestic area code including trunk `0`, e.g. `'02'`, `'03'`, `'088'`. */
+  readonly areaCode: string;
+  /** Governorate or primary city served by the area code. */
+  readonly governorate: string;
+  /** Local subscriber digits after the area code. */
+  readonly subscriberNumber: string;
+}
+
+/** Why a value is not a valid Egyptian landline number. */
+export type EgyptianLandlineInvalidReason =
+  | 'not-a-string'
+  | 'empty'
+  | 'invalid-characters'
+  | 'unsupported-country-code'
+  | 'not-a-landline'
+  | 'unknown-area-code'
+  | 'invalid-length';
+
+/** Result of {@link validateEgyptianLandline}. */
+export type EgyptianLandlineValidation =
+  | { readonly valid: true; readonly value: ParsedEgyptianLandline }
+  | {
+      readonly valid: false;
+      readonly reason: EgyptianLandlineInvalidReason;
+      readonly message: string;
+    };
+
+function invalidLandline(
+  reason: EgyptianLandlineInvalidReason,
+  message: string,
+): EgyptianLandlineValidation {
+  return { valid: false, reason, message };
+}
+
+function formatLandlineSubscriber(subscriber: string): string {
+  return subscriber.length === 8
+    ? `${subscriber.slice(0, 4)} ${subscriber.slice(4)}`
+    : `${subscriber.slice(0, 3)} ${subscriber.slice(3)}`;
+}
+
+/**
+ * Validate a value as an Egyptian geographic landline number, strictly separate
+ * from the mobile API. Mobile numbers (e.g. `01012345678`) are rejected with
+ * `reason: 'not-a-landline'`.
+ *
+ * Accepted input forms (separators and Arabic-Indic digits are allowed):
+ * - National: `02 1234 5678`, `03 123 4567`, `088 123 4567`
+ * - E.164: `+20212345678`, `+2031234567`, `+20881234567`
+ * - IDD: `0020212345678`
+ * - Trunk in parentheses: `+20 (0)2 1234 5678`
+ */
+export function validateEgyptianLandline(
+  input: unknown,
+): EgyptianLandlineValidation {
+  if (typeof input !== 'string') {
+    return invalidLandline('not-a-string', 'Phone number must be a string.');
+  }
+
+  const cleaned = normalizeDigits(input).trim().replace(SEPARATOR_PATTERN, '');
+  if (cleaned === '' || cleaned === '+') {
+    return invalidLandline('empty', 'Phone number is empty.');
+  }
+  if (!/^\+?\d+$/.test(cleaned)) {
+    return invalidLandline(
+      'invalid-characters',
+      'Phone number may only contain digits, an optional leading +, and separators (spaces, dashes, dots, parentheses).',
+    );
+  }
+
+  const hasPlus = cleaned.startsWith('+');
+  const digits = hasPlus ? cleaned.slice(1) : cleaned;
+
+  let candidate: string;
+  if (hasPlus || digits.startsWith('00')) {
+    const rest = hasPlus ? digits : digits.slice(2);
+    if (!rest.startsWith(EGYPT_COUNTRY_CODE)) {
+      return invalidLandline(
+        'unsupported-country-code',
+        'Only Egyptian numbers (+20 / 0020) are supported.',
+      );
+    }
+    const local = rest.slice(EGYPT_COUNTRY_CODE.length);
+    candidate = '0' + (local.startsWith('0') ? local.slice(1) : local);
+  } else if (
+    (digits.length === 10 || digits.length === 11) &&
+    digits.startsWith(EGYPT_COUNTRY_CODE)
+  ) {
+    candidate = '0' + digits.slice(EGYPT_COUNTRY_CODE.length);
+  } else if (digits.startsWith('0')) {
+    candidate = digits;
+  } else {
+    candidate = '0' + digits;
+  }
+
+  // Reject Egyptian mobile numbers explicitly so APIs never mix silently.
+  if (NATIONAL_PATTERN.test(candidate)) {
+    return invalidLandline(
+      'not-a-landline',
+      'This is an Egyptian mobile number, not a landline.',
+    );
+  }
+
+  // Match 1-digit area codes (`02`, `03`) first, then 2-digit codes (`0XX`).
+  const area =
+    EGYPTIAN_LANDLINE_AREA_CODES[candidate.slice(0, 2)] ??
+    EGYPTIAN_LANDLINE_AREA_CODES[candidate.slice(0, 3)];
+
+  if (!area) {
+    return invalidLandline(
+      'unknown-area-code',
+      'Unrecognized Egyptian landline area code.',
+    );
+  }
+
+  const subscriberNumber = candidate.slice(area.areaCode.length);
+  if (subscriberNumber.length !== area.subscriberLength) {
+    return invalidLandline(
+      'invalid-length',
+      `Egyptian landlines in ${area.governorate} (${area.areaCode}) have ${area.subscriberLength} subscriber digits; got ${subscriberNumber.length}.`,
+    );
+  }
+
+  const nationalNoTrunk = candidate.slice(1);
+  const subscriberFormatted = formatLandlineSubscriber(subscriberNumber);
+  const areaNoTrunk = area.areaCode.slice(1);
+
+  return {
+    valid: true,
+    value: {
+      national: candidate,
+      nationalFormatted: `${area.areaCode} ${subscriberFormatted}`,
+      e164: `+${EGYPT_COUNTRY_CODE}${nationalNoTrunk}`,
+      internationalFormatted: `+${EGYPT_COUNTRY_CODE} ${areaNoTrunk} ${subscriberFormatted}`,
+      idd: `00${EGYPT_COUNTRY_CODE}${nationalNoTrunk}`,
+      areaCode: area.areaCode,
+      governorate: area.governorate,
+      subscriberNumber,
+    },
+  };
+}
+
+/**
+ * Parse an Egyptian geographic landline number, or return `null` when invalid.
+ * Strictly separate from {@link parseEgyptianMobile}.
+ *
+ * @example
+ * ```ts
+ * parseEgyptianLandline('02 1234 5678')?.governorate; // 'Cairo / Giza / Qalyubia'
+ * parseEgyptianLandline('01012345678');              // null — mobile, not landline
+ * ```
+ */
+export function parseEgyptianLandline(
+  input: unknown,
+): ParsedEgyptianLandline | null {
+  const result = validateEgyptianLandline(input);
+  return result.valid ? result.value : null;
+}
+
+/**
+ * Whether the value is a valid Egyptian geographic landline number.
+ * Strictly separate from {@link isValidEgyptianMobile}.
+ */
+export function isValidEgyptianLandline(input: unknown): boolean {
+  return validateEgyptianLandline(input).valid;
+}

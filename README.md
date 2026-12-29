@@ -189,6 +189,32 @@ const stored = normalizeEgyptianMobile(userInput); // '01012345678' | null
 equalsEgyptianMobile('0101 234 5678', '+201012345678'); // true
 ```
 
+## Landline numbers (separate API)
+
+Egyptian geographic landlines are validated separately from mobiles so the two
+APIs never mix silently:
+
+- `parseEgyptianLandline(input)` → `ParsedEgyptianLandline | null`
+- `validateEgyptianLandline(input)` → `{ valid: true, value } | { valid: false, reason, message }`
+- `isValidEgyptianLandline(input)` → `boolean`
+- `EGYPTIAN_LANDLINE_AREA_CODES` → area code map with governorate and subscriber length
+
+```ts
+import {
+  parseEgyptianLandline,
+  isValidEgyptianLandline,
+} from '@mohmad-dev/eg-phone-js';
+
+parseEgyptianLandline('02 1234 5678');
+// { national: '0212345678', e164: '+20212345678', areaCode: '02', governorate: 'Cairo / Giza / Qalyubia', ... }
+
+isValidEgyptianLandline('03 123 4567');   // true  (Alexandria: 7 subscriber digits)
+isValidEgyptianLandline('088 123 4567');  // true  (Asyut: 7 subscriber digits)
+isValidEgyptianLandline('01012345678');   // false (mobile, not landline)
+```
+
+Area code data follows the [ITU-T E.164 National Numbering Plan for Egypt](https://www.itu.int/) and [Wikipedia: Telephone numbers in Egypt](https://en.wikipedia.org/wiki/Telephone_numbers_in_Egypt).
+
 ## Development
 
 ```bash

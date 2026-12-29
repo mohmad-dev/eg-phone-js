@@ -7,18 +7,22 @@ import {
   PORTABILITY_WARNING,
   cleanEgyptianMobile,
   detectOperator,
+  EGYPTIAN_LANDLINE_AREA_CODES,
   equalsEgyptianMobile,
   extractEgyptianMobiles,
   formatEgyptianMobile,
   getOperator,
+  isValidEgyptianLandline,
   isValidEgyptianMobile,
   maskEgyptianMobile,
   normalizeDigits,
   normalizeEgyptianMobile,
+  parseEgyptianLandline,
   parseEgyptianMobile,
   toE164,
   toNational,
   toWhatsAppLink,
+  validateEgyptianLandline,
   validateEgyptianMobile,
 } from '../dist/esm/index.js';
 
@@ -267,5 +271,86 @@ describe('equalsEgyptianMobile', () => {
     assert.equal(equalsEgyptianMobile('nope', 'nope'), false);
     assert.equal(equalsEgyptianMobile(null, null), false);
     assert.equal(equalsEgyptianMobile('01012345678', null), false);
+  });
+});
+
+describe('Egyptian landlines (separate from mobile API)', () => {
+  it('parses Cairo (02) with 8 subscriber digits', () => {
+    assert.deepEqual(parseEgyptianLandline('02 1234 5678'), {
+      national: '0212345678',
+      nationalFormatted: '02 1234 5678',
+      e164: '+20212345678',
+      internationalFormatted: '+20 2 1234 5678',
+      idd: '0020212345678',
+      areaCode: '02',
+      governorate: 'Cairo / Giza / Qalyubia',
+      subscriberNumber: '12345678',
+    });
+  });
+
+  it('parses Alexandria (03) with 7 subscriber digits', () => {
+    assert.deepEqual(parseEgyptianLandline('+20 3 123 4567'), {
+      national: '031234567',
+      nationalFormatted: '03 123 4567',
+      e164: '+2031234567',
+      internationalFormatted: '+20 3 123 4567',
+      idd: '002031234567',
+      areaCode: '03',
+      governorate: 'Alexandria',
+      subscriberNumber: '1234567',
+    });
+  });
+
+  it('parses regional governorates with 2-digit area codes and 7 subscriber digits', () => {
+    const cases = [
+      ['013 123 4567', '013', 'Qalyubia (Benha)', '+20131234567'],
+      ['015 123 4567', '015', '10th of Ramadan City', '+20151234567'],
+      ['050 123 4567', '050', 'Dakahlia (Mansoura)', '+20501234567'],
+      ['064 123 4567', '064', 'Ismailia', '+20641234567'],
+      ['088 123 4567', '088', 'Asyut', '+20881234567'],
+      ['095 123 4567', '095', 'Luxor', '+20951234567'],
+      ['097 123 4567', '097', 'Aswan', '+20971234567'],
+    ];
+    for (const [input, areaCode, governorate, e164] of cases) {
+      const parsed = parseEgyptianLandline(input);
+      assert.ok(parsed, input);
+      assert.equal(parsed.areaCode, areaCode, input);
+      assert.equal(parsed.governorate, governorate, input);
+      assert.equal(parsed.e164, e164, input);
+      assert.equal(isValidEgyptianLandline(input), true, input);
+    }
+  });
+
+  it('accepts +20, 0020, trunk (0), separators and Arabic-Indic digits', () => {
+    for (const input of [
+      '+20212345678',
+      '+20 (0)2 1234-5678',
+      '0020212345678',
+      '٠٢ ١٢٣٤ ٥٦٧٨',
+    ]) {
+      assert.equal(parseEgyptianLandline(input)?.national, '0212345678', input);
+    }
+  });
+
+  it('keeps mobile and landline APIs strictly separate', () => {
+    assert.equal(isValidEgyptianLandline('01012345678'), false);
+    assert.equal(validateEgyptianLandline('01012345678').reason, 'not-a-landline');
+    assert.equal(validateEgyptianLandline('01512345678').reason, 'not-a-landline');
+    assert.equal(isValidEgyptianMobile('0212345678'), false);
+    assert.equal(validateEgyptianMobile('0212345678').reason, 'not-a-mobile');
+    assert.equal(isValidEgyptianLandline('0151234567'), true); // 10th of Ramadan landline
+    assert.ok(EGYPTIAN_LANDLINE_AREA_CODES['02']);
+  });
+
+  it('rejects invalid inputs with clear reasons', () => {
+    assert.equal(validateEgyptianLandline(null).reason, 'not-a-string');
+    assert.equal(validateEgyptianLandline('').reason, 'empty');
+    assert.equal(validateEgyptianLandline('02-abc-5678').reason, 'invalid-characters');
+    assert.equal(validateEgyptianLandline('+442012345678').reason, 'unsupported-country-code');
+    assert.equal(validateEgyptianLandline('0991234567').reason, 'unknown-area-code');
+    assert.equal(validateEgyptianLandline('021234567').reason, 'invalid-length'); // Cairo needs 8
+    assert.equal(validateEgyptianLandline('0312345678').reason, 'invalid-length'); // Alex needs 7
+    assert.equal(validateEgyptianLandline('088123456').reason, 'invalid-length'); // Asyut needs 7
+    assert.equal(parseEgyptianLandline('0991234567'), null);
   });
 });
