@@ -1,5 +1,7 @@
 # eg-phone-js
 
+[العربية](README.ar.md)
+
 [![npm version](https://img.shields.io/npm/v/%40mohmad-dev%2Feg-phone-js)](https://www.npmjs.com/package/@mohmad-dev/eg-phone-js) [![npm downloads](https://img.shields.io/npm/dm/%40mohmad-dev%2Feg-phone-js)](https://www.npmjs.com/package/@mohmad-dev/eg-phone-js) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Clean, validate, format, convert, identify the operator of, and mask
